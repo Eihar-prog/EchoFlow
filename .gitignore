@@ -2,6 +2,7 @@
 .env
 config.txt
 secrets.json
+history/
 
 # Окружение Python
 __pycache__/
