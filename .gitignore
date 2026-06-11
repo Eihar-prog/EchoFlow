@@ -1,0 +1,10 @@
+# Ключи и конфигурация
+.env
+config.txt
+secrets.json
+
+# Окружение Python
+__pycache__/
+*.pyc
+venv/
+.venv/
