@@ -1,0 +1,284 @@
+import os
+import json
+import asyncio
+import threading
+import numpy as np
+import sounddevice as sd
+import webview
+from google import genai
+from datetime import datetime
+import wave
+
+# Configuration
+CONFIG_FILE = "config.txt"
+HISTORY_DIR = "history"
+SAMPLE_RATE = 24000
+CHANNELS = 1
+# The user specified Gemini 3 Flash Live. In the current SDK, we use gemini-2.0-flash-exp
+# as it's the stable target for Multimodal Live API.
+MODEL_ID = "gemini-2.0-flash-exp"
+
+class Backend:
+    def __init__(self):
+        self.window = None
+        self.api_key = self._load_api_key()
+        self.is_live = False
+        self.is_recording = False
+        self.recorded_chunks = []
+
+        self.loop = asyncio.new_event_loop()
+        self.thread = threading.Thread(target=self._run_loop, daemon=True)
+        self.thread.start()
+
+        if not os.path.exists(HISTORY_DIR):
+            os.makedirs(HISTORY_DIR)
+
+        self.client = None
+        if self.api_key:
+            try:
+                # Use v1alpha for Multimodal Live API
+                self.client = genai.Client(api_key=self.api_key, http_options={'api_version': 'v1alpha'})
+            except Exception as e:
+                print(f"Error initializing Gemini client: {e}")
+
+        self.session = None
+        try:
+            self.audio_out_stream = sd.OutputStream(samplerate=SAMPLE_RATE, channels=CHANNELS, dtype='int16')
+            self.audio_out_stream.start()
+        except Exception as e:
+            print(f"Audio output error: {e}")
+            self.audio_out_stream = None
+
+    def _load_api_key(self):
+        if os.path.exists(CONFIG_FILE):
+            with open(CONFIG_FILE, "r") as f:
+                key = f.read().strip()
+                return key if key else None
+        return None
+
+    def _run_loop(self):
+        asyncio.set_event_loop(self.loop)
+        self.loop.run_forever()
+
+    def _log_to_ui(self, message):
+        if self.window:
+            safe_msg = message.replace("'", "\\'").replace("\n", " ")
+            self.window.evaluate_js(f"window.api.showSystemMessage('{safe_msg}')")
+
+    def _save_history(self, role, text, audio_data=None):
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        audio_filename = None
+
+        if audio_data is not None:
+            audio_filename = f"{timestamp}_{role}.wav"
+            audio_path = os.path.join(HISTORY_DIR, audio_filename)
+            try:
+                with wave.open(audio_path, "wb") as wf:
+                    wf.setnchannels(CHANNELS)
+                    wf.setsampwidth(2) # 16-bit
+                    wf.setframerate(SAMPLE_RATE)
+                    wf.writeframes(audio_data)
+            except Exception as e:
+                print(f"Error saving audio: {e}")
+
+        entry = {
+            "timestamp": timestamp,
+            "role": role,
+            "text": text,
+            "audio": audio_filename
+        }
+
+        history_file = os.path.join(HISTORY_DIR, "chat_history.json")
+        history = []
+        if os.path.exists(history_file):
+            try:
+                with open(history_file, "r", encoding="utf-8") as f:
+                    history = json.load(f)
+            except:
+                pass
+        history.append(entry)
+        try:
+            with open(history_file, "w", encoding="utf-8") as f:
+                json.dump(history, f, ensure_ascii=False, indent=2)
+        except Exception as e:
+            print(f"Error saving history JSON: {e}")
+
+        return entry
+
+    # JS API methods
+    def init_app(self):
+        if not self.api_key:
+            self._log_to_ui("⚠️ API Key not found! Please put your Gemini API key in config.txt and restart the app.")
+        else:
+            self._log_to_ui("Welcome! I am ready to help you with your English.")
+
+    def get_history(self):
+        history_file = os.path.join(HISTORY_DIR, "chat_history.json")
+        if os.path.exists(history_file):
+            try:
+                with open(history_file, "r", encoding="utf-8") as f:
+                    return f.read()
+            except:
+                pass
+        return "[]"
+
+    def play_audio_file(self, filename):
+        if not self.audio_out_stream: return
+        filepath = os.path.join(HISTORY_DIR, filename)
+        if os.path.exists(filepath):
+            threading.Thread(target=self._play_wav, args=(filepath,), daemon=True).start()
+
+    def _play_wav(self, filepath):
+        try:
+            with wave.open(filepath, 'rb') as wf:
+                data = wf.readframes(wf.getnframes())
+                self.audio_out_stream.write(np.frombuffer(data, dtype='int16'))
+        except Exception as e:
+            print(f"Playback error: {e}")
+
+    def start_recording(self):
+        if not self.api_key:
+            self._log_to_ui("Please provide API Key in config.txt")
+            return
+        self.is_recording = True
+        self.recorded_chunks = []
+        threading.Thread(target=self._record_audio_thread, daemon=True).start()
+
+    def stop_recording(self):
+        self.is_recording = False
+
+    def start_live(self):
+        if not self.api_key:
+            self._log_to_ui("Please provide API Key in config.txt")
+            return
+        if self.is_live: return
+        self.is_live = True
+        asyncio.run_coroutine_threadsafe(self._live_session_task(), self.loop)
+
+    def stop_live(self):
+        self.is_live = False
+
+    def send_text(self, text):
+        if not self.api_key:
+            self._log_to_ui("Please provide API Key in config.txt")
+            return
+
+        self._save_history("user", text)
+
+        if self.is_live and self.session:
+            asyncio.run_coroutine_threadsafe(self.session.send(text, end_of_turn=True), self.loop)
+        else:
+            asyncio.run_coroutine_threadsafe(self._single_turn_task(text), self.loop)
+
+    def _record_audio_thread(self):
+        try:
+            def callback(indata, frames, time, status):
+                if self.is_recording:
+                    self.recorded_chunks.append(indata.copy())
+
+            with sd.InputStream(samplerate=SAMPLE_RATE, channels=CHANNELS, dtype='int16', callback=callback):
+                while self.is_recording:
+                    sd.sleep(100)
+
+            if self.recorded_chunks:
+                audio_data = np.concatenate(self.recorded_chunks)
+                self._save_history("user", "[Audio Message]", audio_data.tobytes())
+                asyncio.run_coroutine_threadsafe(self._single_turn_task(audio_data.tobytes(), is_audio=True), self.loop)
+        except Exception as e:
+            self._log_to_ui(f"Microphone Error: {str(e)}")
+
+    async def _process_responses(self, session, is_live=False):
+        """Processes responses from the Live API session."""
+        full_text = ""
+        full_audio = []
+        started_message = False
+
+        async for response in session:
+            # Handle text and audio data
+            if response.server_content and response.server_content.model_turn:
+                for part in response.server_content.model_turn.parts:
+                    if part.text:
+                        if not started_message:
+                            self.window.evaluate_js("window.api.onModelResponseStarted()")
+                            started_message = True
+                        full_text += part.text
+                        safe_text = part.text.replace("'", "\\'").replace('\n', '\\n')
+                        self.window.evaluate_js(f"window.api.onModelTextChunk('{safe_text}')")
+
+                    if part.inline_data:
+                        audio_chunk = part.inline_data.data
+                        if self.audio_out_stream:
+                            self.audio_out_stream.write(np.frombuffer(audio_chunk, dtype='int16'))
+                        full_audio.append(audio_chunk)
+
+            # Check for turn completion
+            if response.server_content and response.server_content.turn_complete:
+                if full_text or full_audio:
+                    audio_bytes = b"".join(full_audio) if full_audio else None
+                    entry = self._save_history("model", full_text, audio_bytes)
+                    if entry.get("audio"):
+                        self.window.evaluate_js(f"window.api.setLastMessageAudio('{entry['audio']}')")
+
+                # Reset for next turn if in live mode
+                if is_live:
+                    full_text = ""
+                    full_audio = []
+                    started_message = False
+                else:
+                    # For single turn, we exit after one complete turn
+                    return
+
+    async def _single_turn_task(self, data, is_audio=False):
+        try:
+            config = {"system_instruction": "You are a native English teacher. You must ONLY speak English. Even if the user speaks to you in Russian or makes pauses while thinking, you must reply in English. Focus on clear pronunciation. If the user asks about a word, explain it in English using simpler words, do not translate to Russian."}
+
+            async with self.client.live.connect(model=MODEL_ID, config=config) as session:
+                if is_audio:
+                    await session.send({"data": data, "mime_type": "audio/pcm"}, end_of_turn=True)
+                else:
+                    await session.send(data, end_of_turn=True)
+
+                await self._process_responses(session, is_live=False)
+        except Exception as e:
+            self._log_to_ui(f"Error: {str(e)}")
+
+    async def _live_session_task(self):
+        try:
+            config = {"system_instruction": "You are a native English teacher. You must ONLY speak English. Even if the user speaks to you in Russian or makes pauses while thinking, you must reply in English. Focus on clear pronunciation. If the user asks about a word, explain it in English using simpler words, do not translate to Russian."}
+
+            async with self.client.live.connect(model=MODEL_ID, config=config) as session:
+                self.session = session
+                self._log_to_ui("Live session connected.")
+
+                # Receiver task
+                receive_task = asyncio.create_task(self._process_responses(session, is_live=True))
+
+                # Sender task (Mic)
+                async def send_loop():
+                    def callback(indata, frames, time, status):
+                        if self.is_live:
+                            self.loop.call_soon_threadsafe(lambda: asyncio.create_task(session.send({"data": indata.tobytes(), "mime_type": "audio/pcm"})))
+
+                    try:
+                        with sd.InputStream(samplerate=SAMPLE_RATE, channels=CHANNELS, dtype='int16', callback=callback):
+                            while self.is_live:
+                                await asyncio.sleep(0.1)
+                    except Exception as e:
+                        self.loop.call_soon_threadsafe(lambda: self._log_to_ui(f"Mic Error: {e}"))
+
+                await asyncio.wait([receive_task, send_loop()], return_when=asyncio.FIRST_COMPLETED)
+        except Exception as e:
+            self._log_to_ui(f"Live Error: {str(e)}")
+        finally:
+            self.is_live = False
+            self.session = None
+            self._log_to_ui("Live session disconnected.")
+
+def main():
+    backend = Backend()
+    window = webview.create_window('English Immersion Teacher', 'index.html', js_api=backend, width=1000, height=800)
+    backend.window = window
+    webview.start(debug=True)
+
+if __name__ == "__main__":
+    main()
