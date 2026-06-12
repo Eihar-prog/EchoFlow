@@ -278,113 +278,127 @@ class Backend:
     async def _single_turn_task(self, data, is_audio=False):
         if not self.client:
             return
-        try:
-            config = types.LiveConnectConfig(
-                response_modalities=[types.Modality.AUDIO],
-                system_instruction=types.Content(
-                    parts=[
-                        types.Part(
-                            text=(
-                                "You are a native English teacher. You must ONLY speak English. "
-                                "Even if the user speaks to you in Russian or makes pauses while thinking, you must reply in English. "
-                                "Focus on clear pronunciation. If the user asks about a word, explain it in English using simpler words, do not translate to Russian."
-                            )
+        
+        config = types.LiveConnectConfig(
+            response_modalities=[types.Modality.AUDIO],
+            system_instruction=types.Content(
+                parts=[
+                    types.Part(
+                        text=(
+                            "You are a native English teacher. You must ONLY speak English. "
+                            "Even if the user speaks to you in Russian or makes pauses while thinking, you must reply in English. "
+                            "Focus on clear pronunciation. If the user asks about a word, explain it in English using simpler words, do not translate to Russian."
                         )
-                    ]
-                ),
-            )
-
-            async with self.client.aio.live.connect(
-                model=MODEL_ID, config=config
-            ) as session:
-                if is_audio:
-                    await session.send(
-                        input=types.LiveClientContentRealtimeInput(  # pyright: ignore[reportAttributeAccessIssue]
-                            media_chunks=[types.Blob(data=data, mime_type="audio/pcm")]
-                        ),
-                        end_of_turn=True,
                     )
-                else:
-                    await session.send(input=data, end_of_turn=True)
+                ]
+            ),
+        )
 
-                await self._process_responses(session, is_live=False)
-        except Exception as e:
-            print(f"Error: {str(e)}")
-            self._log_to_ui(f"Error: {str(e)}")
+        # Retry logic for connection
+        for attempt in range(3):
+            try:
+                async with self.client.aio.live.connect(
+                    model=MODEL_ID, config=config
+                ) as session:
+                    if is_audio:
+                        await session.send(
+                            input=types.LiveClientContentRealtimeInput(  # pyright: ignore[reportAttributeAccessIssue]
+                                media_chunks=[types.Blob(data=data, mime_type="audio/pcm")]
+                            ),
+                            end_of_turn=True,
+                        )
+                    else:
+                        await session.send(input=data, end_of_turn=True)
+
+                    await self._process_responses(session, is_live=False)
+                    return # Success
+            except Exception as e:
+                print(f"Attempt {attempt+1} failed: {e}")
+                if attempt < 2:
+                    await asyncio.sleep(2)
+                    continue
+                self._log_to_ui(f"Error: {str(e)}")
 
     async def _live_session_task(self):
         if not self.client:
             return
-        try:
-            config = types.LiveConnectConfig(
-                response_modalities=[types.Modality.AUDIO],
-                system_instruction=types.Content(
-                    parts=[
-                        types.Part(
-                            text=(
-                                "You are a native English teacher. You must ONLY speak English. "
-                                "Even if the user speaks to you in Russian or makes pauses while thinking, you must reply in English. "
-                                "Focus on clear pronunciation. If the user asks about a word, explain it in English using simpler words, do not translate to Russian."
-                            )
+        
+        config = types.LiveConnectConfig(
+            response_modalities=[types.Modality.AUDIO],
+            system_instruction=types.Content(
+                parts=[
+                    types.Part(
+                        text=(
+                            "You are a native English teacher. You must ONLY speak English. "
+                            "Even if the user speaks to you in Russian or makes pauses while thinking, you must reply in English. "
+                            "Focus on clear pronunciation. If the user asks about a word, explain it in English using simpler words, do not translate to Russian."
                         )
-                    ]
-                ),
-            )
+                    )
+                ]
+            ),
+        )
 
-            async with self.client.aio.live.connect(
-                model=MODEL_ID, config=config
-            ) as session:
-                self.session = session
-                self._log_to_ui("Live session connected.")
+        # Retry logic for connection
+        for attempt in range(3):
+            try:
+                async with self.client.aio.live.connect(
+                    model=MODEL_ID, config=config
+                ) as session:
+                    self.session = session
+                    self._log_to_ui("Live session connected.")
 
-                receive_task = asyncio.create_task(
-                    self._process_responses(session, is_live=True)
-                )
+                    receive_task = asyncio.create_task(
+                        self._process_responses(session, is_live=True)
+                    )
 
-                async def send_loop():
-                    def callback(indata, frames, time, status):
-                        if self.is_live and self.session and self.loop:
-                            audio_bytes = indata.tobytes()
-                            self.loop.call_soon_threadsafe(
-                                lambda: asyncio.create_task(
-                                    session.send(
-                                        input=types.LiveClientContentRealtimeInput(  # type: ignore
-                                            media_chunks=[
-                                                types.Blob(
-                                                    data=audio_bytes,
-                                                    mime_type="audio/pcm",
-                                                )
-                                            ]
+                    async def send_loop():
+                        def callback(indata, frames, time, status):
+                            if self.is_live and self.session and self.loop:
+                                audio_bytes = indata.tobytes()
+                                self.loop.call_soon_threadsafe(
+                                    lambda: asyncio.create_task(
+                                        session.send(
+                                            input=types.LiveClientContentRealtimeInput(  # type: ignore
+                                                media_chunks=[
+                                                    types.Blob(
+                                                        data=audio_bytes,
+                                                        mime_type="audio/pcm",
+                                                    )
+                                                ]
+                                            )
                                         )
                                     )
                                 )
-                            )
 
-                    try:
-                        with sd.InputStream(
-                            samplerate=SAMPLE_RATE,
-                            channels=CHANNELS,
-                            dtype="int16",
-                            callback=callback,
-                        ):
-                            while self.is_live:
-                                await asyncio.sleep(0.1)
-                    except Exception as e:
-                        if self.loop:
-                            self.loop.call_soon_threadsafe(
-                                lambda: self._log_to_ui(f"Mic Error: {e}")
-                            )
+                        try:
+                            with sd.InputStream(
+                                samplerate=SAMPLE_RATE,
+                                channels=CHANNELS,
+                                dtype="int16",
+                                callback=callback,
+                            ):
+                                while self.is_live:
+                                    await asyncio.sleep(0.1)
+                        except Exception as e:
+                            if self.loop:
+                                self.loop.call_soon_threadsafe(
+                                    lambda: self._log_to_ui(f"Mic Error: {e}")
+                                )
 
-                await asyncio.wait(
-                    [receive_task, send_loop()], return_when=asyncio.FIRST_COMPLETED  # type: ignore
-                )  # type: ignore
-        except Exception as e:
-            print(f"Live Error: {str(e)}")
-            self._log_to_ui(f"Live Error: {str(e)}")
-        finally:
-            self.is_live = False
-            self.session = None
-            self._log_to_ui("Live session disconnected.")
+                    await asyncio.wait(
+                        [receive_task, send_loop()], return_when=asyncio.FIRST_COMPLETED  # type: ignore
+                    )  # type: ignore
+                    return # Success
+            except Exception as e:
+                print(f"Live Attempt {attempt+1} failed: {e}")
+                if attempt < 2:
+                    await asyncio.sleep(2)
+                    continue
+                self._log_to_ui(f"Live Error: {str(e)}")
+        
+        self.is_live = False
+        self.session = None
+        self._log_to_ui("Live session disconnected.")
 
 
 def main():
