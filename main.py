@@ -10,23 +10,24 @@ import numpy as np
 import sounddevice as sd
 import webview
 
-# Используем правильный импорт для новой SDK со строгими типами
+# Використовуємо правильний імпорт для нової SDK зі строгими типами
 from google import genai
 from google.genai import types
 
 # Configuration
-CONFIG_FILE = "config.txt"
+CONFIG_FILE = "settings.json"
 HISTORY_DIR = "history"
-SAMPLE_RATE = 24000  # частота дискретизации для аудио
+PROMPTS_DIR = "prompts"
+SAMPLE_RATE = 24000  # частота дискретизації для аудіо
 CHANNELS = 1
-# Точное имя модели для Live API в AI Studio
+# Точне ім'я моделі для Live API в AI Studio
 MODEL_ID = "gemini-3.1-flash-live-preview"
 
 
 class Backend:
     def __init__(self):
         self._window = None
-        self.api_key = self._load_api_key()
+        self.settings = self._load_settings()
         self.is_live = False
         self.is_recording = False
         self.recorded_chunks = []
@@ -39,23 +40,49 @@ class Backend:
 
         if not os.path.exists(HISTORY_DIR):
             os.makedirs(HISTORY_DIR)
+        if not os.path.exists(PROMPTS_DIR):
+            os.makedirs(PROMPTS_DIR)
+            # Створюємо дефолтний промт, якщо папка порожня
+            with open(os.path.join(PROMPTS_DIR, "default.txt"), "w", encoding="utf-8") as f:
+                f.write("You are a native English teacher. You must ONLY speak English. Focus on clear pronunciation.")
 
-    def _load_api_key(self):
+    def _load_settings(self):
+        # Міграція з config.txt, якщо він існує
+        if os.path.exists("config.txt") and not os.path.exists(CONFIG_FILE):
+            with open("config.txt", "r") as f:
+                key = f.read().strip()
+                settings = {"api_key": key, "active_prompt": "default.txt"}
+                with open(CONFIG_FILE, "w") as f_out:
+                    json.dump(settings, f_out)
+            os.remove("config.txt")
+            return settings
+
         if os.path.exists(CONFIG_FILE):
             with open(CONFIG_FILE, "r") as f:
-                key = f.read().strip()
-                return key if key else None
-        return None
+                return json.load(f)
+        return {"api_key": None, "active_prompt": "default.txt"}
+
+    def _save_settings(self):
+        with open(CONFIG_FILE, "w") as f:
+            json.dump(self.settings, f)
+
+    def _get_system_instruction(self):
+        prompt_name = self.settings.get("active_prompt", "default.txt")
+        path = os.path.join(PROMPTS_DIR, prompt_name)
+        if os.path.exists(path):
+            with open(path, "r", encoding="utf-8") as f:
+                return f.read()
+        return "You are a helpful English teacher."
 
     def start_background_tasks(self):
-        """Запускается строго после загрузки окна, чтобы избежать блокировки WebView2."""
+        """Запускається строго після завантаження вікна, щоб уникнути блокування WebView2."""
         self.loop = asyncio.new_event_loop()
         self.thread = threading.Thread(target=self._run_loop, daemon=True)
         self.thread.start()
 
-        if self.api_key:
+        if self.settings.get("api_key"):
             try:
-                self.client = genai.Client(api_key=self.api_key)
+                self.client = genai.Client(api_key=self.settings["api_key"])
             except Exception as e:
                 print(f"Error initializing Gemini client: {e}")
 
@@ -81,7 +108,6 @@ class Backend:
 
     # Session Management
     def get_sessions(self):
-        # Повертаємо список папок
         folders = [f for f in os.listdir(HISTORY_DIR) if os.path.isdir(os.path.join(HISTORY_DIR, f))]
         folders.sort(reverse=True)
         return json.dumps(folders)
@@ -130,8 +156,37 @@ class Backend:
             return new_folder_name
         return session_id
 
+    # Prompt Management
+    def get_prompts(self):
+        files = [f for f in os.listdir(PROMPTS_DIR) if f.endswith(".txt")]
+        return json.dumps(files)
+
+    def get_prompt_content(self, name):
+        path = os.path.join(PROMPTS_DIR, name)
+        if os.path.exists(path):
+            with open(path, "r", encoding="utf-8") as f:
+                return f.read()
+        return ""
+
+    def save_prompt(self, name, content):
+        # Захист від виходу за межі папки
+        safe_name = os.path.basename(name)
+        if not safe_name.endswith(".txt"):
+            safe_name += ".txt"
+        path = os.path.join(PROMPTS_DIR, safe_name)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(content)
+        return safe_name
+
+    def set_active_prompt(self, name):
+        self.settings["active_prompt"] = name
+        self._save_settings()
+        return True
+
+    def get_active_prompt(self):
+        return self.settings.get("active_prompt", "default.txt")
+
     def _get_history_context(self):
-        """Зчитує історію та повертає її як текстовий блок для моделі."""
         if not self.current_session_id:
             return ""
         
@@ -145,14 +200,12 @@ class Backend:
             except:
                 return ""
             
-        # Формуємо текстовий контекст (останні 10 повідомлень)
         context_str = "Previous conversation history:\n"
         for msg in history[-10:]: 
             context_str += f"{msg['role'].upper()}: {msg['text']}\n"
         return context_str
 
     def _update_session_timestamp(self):
-        """Перейменовує папку сесії на поточний час."""
         new_timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         new_name = f"session_{new_timestamp}"
         
@@ -162,7 +215,6 @@ class Backend:
         if os.path.exists(old_path) and old_path != new_path:
             os.rename(old_path, new_path)
             self.current_session_id = new_name
-            # Оновлюємо список у UI
             if self._window:
                 self._window.evaluate_js("refreshSessionList()")
 
@@ -170,7 +222,6 @@ class Backend:
         if not self.current_session_id:
             self.create_new_session()
         
-        # Оновлюємо назву сесії при кожному новому повідомленні
         self._update_session_timestamp()
 
         session_path = os.path.join(HISTORY_DIR, self.current_session_id)
@@ -215,9 +266,9 @@ class Backend:
 
     # JS API methods
     def init_app(self):
-        if not self.api_key:
+        if not self.settings.get("api_key"):
             self._log_to_ui(
-                "⚠️ API Key not found! Please put your Gemini API key in config.txt and restart the app."
+                "⚠️ API Key not found! Please put your Gemini API key in settings.json and restart the app."
             )
         else:
             self._log_to_ui("Welcome! I am ready to help you with your English.")
@@ -246,8 +297,8 @@ class Backend:
             print(f"Playback error: {e}")
 
     def start_recording(self):
-        if not self.api_key:
-            self._log_to_ui("Please provide API Key in config.txt")
+        if not self.settings.get("api_key"):
+            self._log_to_ui("Please provide API Key in settings.json")
             return
         self.is_recording = True
         self.recorded_chunks = []
@@ -257,8 +308,8 @@ class Backend:
         self.is_recording = False
 
     def start_live(self):
-        if not self.api_key or not self.loop:
-            self._log_to_ui("Please provide API Key in config.txt")
+        if not self.settings.get("api_key") or not self.loop:
+            self._log_to_ui("Please provide API Key in settings.json")
             return
         if self.is_live:
             return
@@ -269,8 +320,8 @@ class Backend:
         self.is_live = False
 
     def send_text(self, text):
-        if not self.api_key or not self.loop:
-            self._log_to_ui("Please provide API Key in config.txt")
+        if not self.settings.get("api_key") or not self.loop:
+            self._log_to_ui("Please provide API Key in settings.json")
             return
 
         self._save_history("user", text)
@@ -370,37 +421,27 @@ class Backend:
         if not self.client:
             return
         
-        # Отримуємо історію
         history_context = self._get_history_context()
+        system_instruction = self._get_system_instruction()
         
         config = types.LiveConnectConfig(
             response_modalities=[types.Modality.AUDIO],
             system_instruction=types.Content(
-                parts=[
-                    types.Part(
-                        text=(
-                            "You are a native English teacher. You must ONLY speak English. "
-                            "Even if the user speaks to you in Russian or makes pauses while thinking, you must reply in English. "
-                            "Focus on clear pronunciation. If the user asks about a word, explain it in English using simpler words, do not translate to Russian."
-                        )
-                    )
-                ]
+                parts=[types.Part(text=system_instruction)]
             ),
         )
 
-        # Retry logic for connection
         for attempt in range(3):
             try:
                 async with self.client.aio.live.connect(
                     model=MODEL_ID, config=config
                 ) as session:
-                    # Відправляємо історію як контекст
                     if history_context:
                         await session.send(input=f"Context: {history_context}", end_of_turn=False)
 
                     if is_audio:
                         await session.send(
-                            input=types.LiveClientContentRealtimeInput(  # pyright: ignore[reportAttributeAccessIssue]
+                            input=types.LiveClientContentRealtimeInput(
                                 media_chunks=[types.Blob(data=data, mime_type="audio/pcm")]
                             ),
                             end_of_turn=True,
@@ -409,7 +450,7 @@ class Backend:
                         await session.send(input=data, end_of_turn=True)
 
                     await self._process_responses(session, is_live=False)
-                    return # Success
+                    return
             except Exception as e:
                 print(f"Attempt {attempt+1} failed: {e}")
                 if attempt < 2:
@@ -421,31 +462,21 @@ class Backend:
         if not self.client:
             return
         
-        # Отримуємо історію
         history_context = self._get_history_context()
+        system_instruction = self._get_system_instruction()
         
         config = types.LiveConnectConfig(
             response_modalities=[types.Modality.AUDIO],
             system_instruction=types.Content(
-                parts=[
-                    types.Part(
-                        text=(
-                            "You are a native English teacher. You must ONLY speak English. "
-                            "Even if the user speaks to you in Russian or makes pauses while thinking, you must reply in English. "
-                            "Focus on clear pronunciation. If the user asks about a word, explain it in English using simpler words, do not translate to Russian."
-                        )
-                    )
-                ]
+                parts=[types.Part(text=system_instruction)]
             ),
         )
 
-        # Retry logic for connection
         for attempt in range(3):
             try:
                 async with self.client.aio.live.connect(
                     model=MODEL_ID, config=config
                 ) as session:
-                    # Відправляємо історію як контекст
                     if history_context:
                         await session.send(input=f"Context: {history_context}", end_of_turn=False)
                     
@@ -463,7 +494,7 @@ class Backend:
                                 self.loop.call_soon_threadsafe(
                                     lambda: asyncio.create_task(
                                         session.send(
-                                            input=types.LiveClientContentRealtimeInput(  # type: ignore
+                                            input=types.LiveClientContentRealtimeInput(
                                                 media_chunks=[
                                                     types.Blob(
                                                         data=audio_bytes,
@@ -491,9 +522,9 @@ class Backend:
                                 )
 
                     await asyncio.wait(
-                        [receive_task, send_loop()], return_when=asyncio.FIRST_COMPLETED  # type: ignore
-                    )  # type: ignore
-                    return # Success
+                        [receive_task, send_loop()], return_when=asyncio.FIRST_COMPLETED
+                    )
+                    return
             except Exception as e:
                 print(f"Live Attempt {attempt+1} failed: {e}")
                 if attempt < 2:
@@ -516,7 +547,7 @@ def main():
         height=800,
     )
     if window:
-        backend._window = window  # type: ignore
+        backend._window = window
         window.events.loaded += backend.start_background_tasks
         webview.start(debug=True)
 
