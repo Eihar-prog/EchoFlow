@@ -83,10 +83,10 @@
             border-radius: 20px;
             outline: none;
             resize: none;
-            min-height: 44px; /* Увеличено для предотвращения ложного скролла */
+            min-height: 44px;
             max-height: 120px;
             height: 44px;
-            overflow-y: hidden; /* Скрываем скролл по умолчанию */
+            overflow-y: hidden;
             font-family: inherit;
             line-height: 20px;
             box-sizing: border-box;
@@ -99,16 +99,16 @@
 
         /* Стилизация скролла внутри textarea */
         #text-input::-webkit-scrollbar {
-            width: 8px;
+            width: 12px; /* Збільшено ширину */
         }
         #text-input::-webkit-scrollbar-track {
             background: transparent;
-            margin: 5px 0;
+            margin: 5px 2px; /* Додано відступ 2px справа */
         }
         #text-input::-webkit-scrollbar-thumb {
             background: #555;
             border-radius: 10px;
-            border: 2px solid #333;
+            border: 3px solid #333; /* Збільшено рамку для кращого відступу */
             background-clip: padding-box;
         }
         #text-input::-webkit-scrollbar-thumb:hover {
