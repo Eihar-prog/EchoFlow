@@ -185,6 +185,19 @@ class Backend:
                 f.write(text)
         return True
 
+    def has_session_context(self):
+        if self.current_session_id:
+            path = os.path.join(HISTORY_DIR, self.current_session_id, "context.txt")
+            return os.path.exists(path)
+        return False
+
+    def delete_session_context(self):
+        if self.current_session_id:
+            path = os.path.join(HISTORY_DIR, self.current_session_id, "context.txt")
+            if os.path.exists(path):
+                os.remove(path)
+        return True
+
     # Prompt Management
     def get_prompts(self):
         files = [f for f in os.listdir(PROMPTS_DIR) if f.endswith(".txt")]

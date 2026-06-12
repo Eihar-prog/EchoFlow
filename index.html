@@ -273,6 +273,18 @@
             box-sizing: border-box;
         }
         dialog textarea { height: 150px; }
+
+        #context-badge {
+            display: none;
+            background: #442222;
+            color: #ffaaaa;
+            padding: 5px 10px;
+            border-radius: 15px;
+            font-size: 0.8em;
+            margin-right: 10px;
+            align-items: center;
+            gap: 5px;
+        }
     </style>
 </head>
 <body>
@@ -315,6 +327,10 @@
             <div id="chat-history"></div>
 
             <div id="input-area">
+                <div id="context-badge">
+                    <span>Context active</span>
+                    <button onclick="deleteContext()" style="width: 16px; height: 16px; padding: 0; border-radius: 50%; background: #663333; border: none; color: white; cursor: pointer;">×</button>
+                </div>
                 <input type="file" id="file-input" style="display:none" accept=".txt">
                 <button id="attach-btn" title="Attach text file">+</button>
                 <button id="live-btn" title="Toggle Live Mode">
@@ -358,6 +374,7 @@
         const voiceSelect = document.getElementById('voice-select');
         const fileInput = document.getElementById('file-input');
         const attachBtn = document.getElementById('attach-btn');
+        const contextBadge = document.getElementById('context-badge');
 
         let isRecording = false;
         let isLive = false;
@@ -371,6 +388,16 @@
         };
 
         // --- Context Logic ---
+        async function refreshContextIndicator() {
+            const hasContext = await pywebview.api.has_session_context();
+            contextBadge.style.display = hasContext ? 'flex' : 'none';
+        }
+
+        async function deleteContext() {
+            await pywebview.api.delete_session_context();
+            refreshContextIndicator();
+        }
+
         attachBtn.onclick = () => fileInput.click();
         fileInput.onchange = (e) => {
             const file = e.target.files[0];
@@ -378,7 +405,7 @@
                 const reader = new FileReader();
                 reader.onload = async (event) => {
                     await pywebview.api.set_session_context(event.target.result);
-                    alert('Context loaded!');
+                    refreshContextIndicator();
                 };
                 reader.readAsText(file);
             }
@@ -408,6 +435,7 @@
             const historyJson = await pywebview.api.load_session(sessionId);
             const history = JSON.parse(historyJson);
             history.forEach(msg => addMessage(msg.text, msg.role, msg.audio));
+            refreshContextIndicator();
         }
 
         async function deleteSession(sessionId) {
@@ -415,6 +443,7 @@
                 await pywebview.api.delete_session(sessionId);
                 refreshSessionList();
                 chatHistory.innerHTML = '';
+                refreshContextIndicator();
             }
         }
 
@@ -430,6 +459,7 @@
             await pywebview.api.create_new_session();
             chatHistory.innerHTML = '';
             refreshSessionList();
+            refreshContextIndicator();
         };
 
         // --- Prompt Logic ---
@@ -595,6 +625,8 @@
             const history = JSON.parse(historyJson);
             history.forEach(msg => addMessage(msg.text, msg.role, msg.audio));
             if (history.length === 0) addMessage('Hello! I am your English teacher. How can I help you today?', 'model');
+            
+            refreshContextIndicator();
         });
     </script>
 </body>
