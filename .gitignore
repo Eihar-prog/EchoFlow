@@ -3,9 +3,12 @@
 config.txt
 secrets.json
 history/
+.vscode
 
 # Окружение Python
 __pycache__/
 *.pyc
 venv/
 .venv/
+.aider*
+settings.json
