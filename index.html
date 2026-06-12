@@ -80,14 +80,13 @@
             border: 1px solid #444;
             color: white;
             padding: 10px 15px;
-            padding-right: 30px; /* Место для скролла */
             border-radius: 20px;
             outline: none;
             resize: none;
             min-height: 40px;
             max-height: 120px; /* Ограничение до 5 строк */
             height: 40px;
-            overflow-y: auto;
+            overflow-y: auto; /* Скролл появится только при переполнении */
             font-family: inherit;
             line-height: 20px;
             box-sizing: border-box;
@@ -100,14 +99,17 @@
 
         /* Стилизация скролла внутри textarea */
         #text-input::-webkit-scrollbar {
-            width: 6px;
+            width: 8px;
         }
         #text-input::-webkit-scrollbar-track {
             background: transparent;
+            margin: 5px 0; /* Отступы сверху и снизу, чтобы не вылезать за скругления */
         }
         #text-input::-webkit-scrollbar-thumb {
             background: #555;
             border-radius: 10px;
+            border: 2px solid #333; /* Трюк: рамка цвета фона создает отступ */
+            background-clip: padding-box;
         }
         #text-input::-webkit-scrollbar-thumb:hover {
             background: #777;
