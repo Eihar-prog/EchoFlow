@@ -130,9 +130,48 @@ class Backend:
             return new_folder_name
         return session_id
 
+    def _get_history_context(self):
+        """Зчитує історію та повертає її як текстовий блок для моделі."""
+        if not self.current_session_id:
+            return ""
+        
+        filepath = os.path.join(HISTORY_DIR, self.current_session_id, "history.json")
+        if not os.path.exists(filepath):
+            return ""
+            
+        with open(filepath, "r", encoding="utf-8") as f:
+            try:
+                history = json.load(f)
+            except:
+                return ""
+            
+        # Формуємо текстовий контекст (останні 10 повідомлень)
+        context_str = "Previous conversation history:\n"
+        for msg in history[-10:]: 
+            context_str += f"{msg['role'].upper()}: {msg['text']}\n"
+        return context_str
+
+    def _update_session_timestamp(self):
+        """Перейменовує папку сесії на поточний час."""
+        new_timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        new_name = f"session_{new_timestamp}"
+        
+        old_path = os.path.join(HISTORY_DIR, self.current_session_id)
+        new_path = os.path.join(HISTORY_DIR, new_name)
+        
+        if os.path.exists(old_path) and old_path != new_path:
+            os.rename(old_path, new_path)
+            self.current_session_id = new_name
+            # Оновлюємо список у UI
+            if self._window:
+                self._window.evaluate_js("refreshSessionList()")
+
     def _save_history(self, role, text, audio_data=None):
         if not self.current_session_id:
             self.create_new_session()
+        
+        # Оновлюємо назву сесії при кожному новому повідомленні
+        self._update_session_timestamp()
 
         session_path = os.path.join(HISTORY_DIR, self.current_session_id)
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -331,6 +370,9 @@ class Backend:
         if not self.client:
             return
         
+        # Отримуємо історію
+        history_context = self._get_history_context()
+        
         config = types.LiveConnectConfig(
             response_modalities=[types.Modality.AUDIO],
             system_instruction=types.Content(
@@ -352,6 +394,10 @@ class Backend:
                 async with self.client.aio.live.connect(
                     model=MODEL_ID, config=config
                 ) as session:
+                    # Відправляємо історію як контекст
+                    if history_context:
+                        await session.send(input=f"Context: {history_context}", end_of_turn=False)
+
                     if is_audio:
                         await session.send(
                             input=types.LiveClientContentRealtimeInput(  # pyright: ignore[reportAttributeAccessIssue]
@@ -375,6 +421,9 @@ class Backend:
         if not self.client:
             return
         
+        # Отримуємо історію
+        history_context = self._get_history_context()
+        
         config = types.LiveConnectConfig(
             response_modalities=[types.Modality.AUDIO],
             system_instruction=types.Content(
@@ -396,6 +445,10 @@ class Backend:
                 async with self.client.aio.live.connect(
                     model=MODEL_ID, config=config
                 ) as session:
+                    # Відправляємо історію як контекст
+                    if history_context:
+                        await session.send(input=f"Context: {history_context}", end_of_turn=False)
+                    
                     self.session = session
                     self._log_to_ui("Live session connected.")
 
