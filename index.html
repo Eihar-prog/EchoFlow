@@ -84,7 +84,7 @@
             outline: none;
             resize: none;
             min-height: 40px;
-            max-height: 120px; /* Ограничение до 5 строк */
+            max-height: 120px;
             height: 40px;
             overflow-y: auto; /* Скролл появится только при переполнении */
             font-family: inherit;
@@ -102,13 +102,12 @@
             width: 8px;
         }
         #text-input::-webkit-scrollbar-track {
-            background: transparent;
-            margin: 5px 0; /* Отступы сверху и снизу, чтобы не вылезать за скругления */
+            background: transparent; /* Полностью прозрачный фон */
         }
         #text-input::-webkit-scrollbar-thumb {
             background: #555;
             border-radius: 10px;
-            border: 2px solid #333; /* Трюк: рамка цвета фона создает отступ */
+            border: 2px solid #333; /* Создает отступ от краев */
             background-clip: padding-box;
         }
         #text-input::-webkit-scrollbar-thumb:hover {
@@ -202,7 +201,7 @@
         <button id="mic-btn" title="Click to start/stop recording">
             <svg class="icon" viewBox="0 0 24 24"><path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3z"/><path d="M17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/></svg>
         </button>
-        <textarea id="text-input" placeholder="Type your message in English..." rows="1"></textarea>
+        <textarea id="text-input" placeholder="Type your message in English..."></textarea>
         <button id="send-btn">Send</button>
     </div>
 
