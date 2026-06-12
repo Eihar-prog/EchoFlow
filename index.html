@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>English Immersion Teacher</title>
+    <link rel="icon" href="data:,">
     <style>
         body {
             background-color: #1a1a1a;
@@ -405,6 +406,7 @@
             if (file) {
                 const reader = new FileReader();
                 reader.onload = async (event) => {
+                    console.log("File read, setting context...");
                     await pywebview.api.set_session_context(event.target.result);
                     alert('Context loaded!');
                     refreshContextIndicator();
@@ -434,7 +436,7 @@
 
         async function loadSession(sessionId) {
             chatHistory.innerHTML = '';
-            const historyJson = await pywebview.api.load_session(sessionId);
+            const historyJson = await pywebview.load_session(sessionId); // Fixed: was pywebview.api.load_session
             const history = JSON.parse(historyJson);
             history.forEach(msg => addMessage(msg.text, msg.role, msg.audio));
             refreshContextIndicator();

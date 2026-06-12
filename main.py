@@ -179,16 +179,21 @@ class Backend:
         return session_id
 
     def set_session_context(self, text):
-        if self.current_session_id:
-            path = os.path.join(HISTORY_DIR, self.current_session_id, "context.txt")
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(text)
+        if not self.current_session_id:
+            self.create_new_session()
+        
+        path = os.path.join(HISTORY_DIR, self.current_session_id, "context.txt")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+        print(f"Context saved to {path}")
         return True
 
     def has_session_context(self):
         if self.current_session_id:
             path = os.path.join(HISTORY_DIR, self.current_session_id, "context.txt")
-            return os.path.exists(path)
+            exists = os.path.exists(path)
+            print(f"Checking context for {self.current_session_id}: {exists}")
+            return exists
         return False
 
     def delete_session_context(self):
