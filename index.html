@@ -201,6 +201,35 @@
             height: auto;
         }
 
+        /* Session List Styles */
+        .session-item {
+            padding: 10px;
+            cursor: pointer;
+            border-bottom: 1px solid #333;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            color: #ccc;
+            font-size: 0.9em;
+        }
+        .session-item:hover {
+            background-color: #2a2b2d;
+        }
+        .session-actions {
+            display: flex;
+            gap: 5px;
+        }
+        .btn-icon {
+            width: 24px;
+            height: 24px;
+            padding: 4px;
+            border-radius: 4px;
+            background: transparent;
+        }
+        .btn-icon:hover {
+            background: #444;
+        }
+
         ::-webkit-scrollbar {
             width: 8px;
         }
@@ -226,8 +255,10 @@
     <div id="app-wrapper">
         <!-- Сайдбар -->
         <div id="sidebar">
-            <div style="padding: 20px; color: white; font-weight: bold; border-bottom: 1px solid #333;">Sessions</div>
-            <div id="session-list" style="flex: 1; overflow-y: auto; padding: 10px;">
+            <div style="padding: 20px; border-bottom: 1px solid #333;">
+                <button id="new-chat-btn" style="width: 100%; border-radius: 5px; background: #333; padding: 10px; color: white; border: 1px solid #444;">+ New Chat</button>
+            </div>
+            <div id="session-list" style="flex: 1; overflow-y: auto;">
                 <!-- Тут будуть сесії -->
             </div>
         </div>
@@ -267,6 +298,8 @@
         const modeStatus = document.getElementById('mode-status');
         const sidebar = document.getElementById('sidebar');
         const toggleBtn = document.getElementById('toggle-sidebar');
+        const sessionList = document.getElementById('session-list');
+        const newChatBtn = document.getElementById('new-chat-btn');
 
         let isRecording = false;
         let isLive = false;
@@ -276,6 +309,75 @@
             sidebar.classList.toggle('collapsed');
         };
 
+        // --- Session Logic ---
+        async function refreshSessionList() {
+            const sessionsJson = await pywebview.api.get_sessions();
+            const sessions = JSON.parse(sessionsJson);
+            sessionList.innerHTML = '';
+            
+            sessions.forEach(session => {
+                const div = document.createElement('div');
+                div.className = 'session-item';
+                
+                const nameSpan = document.createElement('span');
+                nameSpan.innerText = session.replace('session_', '').replace('.json', '');
+                nameSpan.onclick = () => loadSession(session);
+                div.appendChild(nameSpan);
+
+                const actions = document.createElement('div');
+                actions.className = 'session-actions';
+
+                const renameBtn = document.createElement('button');
+                renameBtn.className = 'btn-icon';
+                renameBtn.innerText = '✎';
+                renameBtn.onclick = async (e) => {
+                    e.stopPropagation();
+                    const newName = prompt("Rename session:", nameSpan.innerText);
+                    if (newName) {
+                        await pywebview.api.rename_session(session, newName);
+                        refreshSessionList();
+                    }
+                };
+
+                const delBtn = document.createElement('button');
+                delBtn.className = 'btn-icon';
+                delBtn.innerText = '🗑';
+                delBtn.onclick = async (e) => {
+                    e.stopPropagation();
+                    if (confirm("Delete this session?")) {
+                        await pywebview.api.delete_session(session);
+                        refreshSessionList();
+                        if (sessionList.children.length > 0) {
+                            loadSession(sessionList.children[0].dataset.id);
+                        } else {
+                            chatHistory.innerHTML = '';
+                        }
+                    }
+                };
+
+                actions.appendChild(renameBtn);
+                actions.appendChild(delBtn);
+                div.appendChild(actions);
+                div.dataset.id = session;
+                sessionList.appendChild(div);
+            });
+        }
+
+        async function loadSession(sessionId) {
+            chatHistory.innerHTML = '';
+            const historyJson = await pywebview.api.load_session(sessionId);
+            const history = JSON.parse(historyJson);
+            history.forEach(msg => addMessage(msg.text, msg.role, msg.audio));
+            // sidebar.classList.add('collapsed'); // Optional: auto-collapse
+        }
+
+        newChatBtn.onclick = async () => {
+            await pywebview.api.create_new_session();
+            chatHistory.innerHTML = '';
+            refreshSessionList();
+        };
+
+        // --- Chat Logic ---
         function addMessage(text, sender, audioFile = null) {
             const msgDiv = document.createElement('div');
             msgDiv.className = `message ${sender}`;
@@ -407,6 +509,7 @@
         window.addEventListener('pywebviewready', async () => {
             window.api.updateStatus('Ready');
             await pywebview.api.init_app();
+            await refreshSessionList();
             const historyJson = await pywebview.api.get_history();
             const history = JSON.parse(historyJson);
             history.forEach(msg => {

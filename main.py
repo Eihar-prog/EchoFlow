@@ -34,6 +34,7 @@ class Backend:
         self.audio_out_stream = None
         self.loop = None
         self.thread = None
+        self.current_session_id = None
 
         if not os.path.exists(HISTORY_DIR):
             os.makedirs(HISTORY_DIR)
@@ -77,7 +78,56 @@ class Backend:
             safe_msg = message.replace("'", "\\'").replace("\n", " ")
             self._window.evaluate_js(f"window.api.showSystemMessage('{safe_msg}')")
 
+    # Session Management
+    def get_sessions(self):
+        files = [f for f in os.listdir(HISTORY_DIR) if f.startswith("session_") and f.endswith(".json")]
+        files.sort(reverse=True)
+        return json.dumps(files)
+
+    def create_new_session(self):
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        self.current_session_id = f"session_{timestamp}.json"
+        filepath = os.path.join(HISTORY_DIR, self.current_session_id)
+        with open(filepath, "w", encoding="utf-8") as f:
+            json.dump([], f)
+        return self.current_session_id
+
+    def load_session(self, session_id):
+        self.current_session_id = session_id
+        filepath = os.path.join(HISTORY_DIR, session_id)
+        if os.path.exists(filepath):
+            with open(filepath, "r", encoding="utf-8") as f:
+                return f.read()
+        return "[]"
+
+    def delete_session(self, session_id):
+        filepath = os.path.join(HISTORY_DIR, session_id)
+        if os.path.exists(filepath):
+            os.remove(filepath)
+        if self.current_session_id == session_id:
+            self.current_session_id = None
+        return True
+
+    def rename_session(self, session_id, new_name):
+        # Ensure new_name is safe and ends with .json
+        clean_name = "".join([c for c in new_name if c.isalnum() or c in (' ', '_', '-')]).strip()
+        if not clean_name: clean_name = "session"
+        new_filename = f"session_{clean_name}.json"
+        
+        old_path = os.path.join(HISTORY_DIR, session_id)
+        new_path = os.path.join(HISTORY_DIR, new_filename)
+        
+        if os.path.exists(old_path):
+            os.rename(old_path, new_path)
+            if self.current_session_id == session_id:
+                self.current_session_id = new_filename
+            return new_filename
+        return session_id
+
     def _save_history(self, role, text, audio_data=None):
+        if not self.current_session_id:
+            self.create_new_session()
+
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         audio_filename = None
 
@@ -100,7 +150,7 @@ class Backend:
             "audio": audio_filename,
         }
 
-        history_file = os.path.join(HISTORY_DIR, "chat_history.json")
+        history_file = os.path.join(HISTORY_DIR, self.current_session_id)
         history = []
         if os.path.exists(history_file):
             try:
@@ -127,13 +177,9 @@ class Backend:
             self._log_to_ui("Welcome! I am ready to help you with your English.")
 
     def get_history(self):
-        history_file = os.path.join(HISTORY_DIR, "chat_history.json")
-        if os.path.exists(history_file):
-            try:
-                with open(history_file, "r", encoding="utf-8") as f:
-                    return f.read()
-            except:
-                pass
+        # Returns history for current session if exists, else empty
+        if self.current_session_id:
+            return self.load_session(self.current_session_id)
         return "[]"
 
     def play_audio_file(self, filename):
