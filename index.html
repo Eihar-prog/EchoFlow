@@ -82,6 +82,12 @@
             padding: 10px 15px;
             border-radius: 20px;
             outline: none;
+            resize: none;
+            height: 40px;
+            overflow-y: auto;
+            font-family: inherit;
+            line-height: 20px;
+            box-sizing: border-box;
         }
 
         #text-input:focus {
@@ -174,7 +180,7 @@
         <button id="mic-btn" title="Click to start/stop recording">
             <svg class="icon" viewBox="0 0 24 24"><path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3z"/><path d="M17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/></svg>
         </button>
-        <input type="text" id="text-input" placeholder="Type your message in English..." autocomplete="off">
+        <textarea id="text-input" placeholder="Type your message in English..." rows="1"></textarea>
         <button id="send-btn">Send</button>
     </div>
 
@@ -240,8 +246,11 @@
         }
 
         sendBtn.onclick = sendMessage;
-        textInput.onkeypress = (e) => {
-            if (e.key === 'Enter') sendMessage();
+        textInput.onkeydown = (e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                sendMessage();
+            }
         };
 
         micBtn.onclick = async () => {
