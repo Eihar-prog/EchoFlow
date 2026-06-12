@@ -83,10 +83,10 @@
             border-radius: 20px;
             outline: none;
             resize: none;
-            min-height: 40px;
+            min-height: 44px; /* Увеличено для предотвращения ложного скролла */
             max-height: 120px;
-            height: 40px;
-            overflow-y: auto; /* Скролл появится только при переполнении */
+            height: 44px;
+            overflow-y: hidden; /* Скрываем скролл по умолчанию */
             font-family: inherit;
             line-height: 20px;
             box-sizing: border-box;
@@ -102,12 +102,13 @@
             width: 8px;
         }
         #text-input::-webkit-scrollbar-track {
-            background: transparent; /* Полностью прозрачный фон */
+            background: transparent;
+            margin: 5px 0;
         }
         #text-input::-webkit-scrollbar-thumb {
             background: #555;
             border-radius: 10px;
-            border: 2px solid #333; /* Создает отступ от краев */
+            border: 2px solid #333;
             background-clip: padding-box;
         }
         #text-input::-webkit-scrollbar-thumb:hover {
@@ -262,7 +263,8 @@
             if (text) {
                 addMessage(text, 'user');
                 textInput.value = '';
-                textInput.style.height = '40px'; // Сброс высоты после отправки
+                textInput.style.height = '44px'; // Сброс высоты после отправки
+                textInput.style.overflowY = 'hidden'; // Скрываем скролл после отправки
                 await pywebview.api.send_text(text);
             }
         }
@@ -271,6 +273,13 @@
         textInput.addEventListener('input', function() {
             this.style.height = 'auto';
             this.style.height = (this.scrollHeight) + 'px';
+            
+            // Показываем скролл только если контент превышает max-height
+            if (this.scrollHeight > 120) {
+                this.style.overflowY = 'auto';
+            } else {
+                this.style.overflowY = 'hidden';
+            }
         });
 
         sendBtn.onclick = sendMessage;
