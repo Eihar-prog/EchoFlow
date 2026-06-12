@@ -168,15 +168,30 @@ class Backend:
                 return f.read()
         return ""
 
-    def save_prompt(self, name, content):
-        # Захист від виходу за межі папки
-        safe_name = os.path.basename(name)
+    def save_prompt(self, old_name, new_name, content):
+        # Якщо ім'я змінилося, видаляємо старий файл
+        if old_name and old_name != new_name:
+            old_path = os.path.join(PROMPTS_DIR, old_name)
+            if os.path.exists(old_path):
+                os.remove(old_path)
+        
+        safe_name = os.path.basename(new_name)
         if not safe_name.endswith(".txt"):
             safe_name += ".txt"
         path = os.path.join(PROMPTS_DIR, safe_name)
         with open(path, "w", encoding="utf-8") as f:
             f.write(content)
         return safe_name
+
+    def delete_prompt(self, name):
+        path = os.path.join(PROMPTS_DIR, name)
+        if os.path.exists(path):
+            os.remove(path)
+        # Якщо видалили активний промт, скидаємо на default
+        if self.settings.get("active_prompt") == name:
+            self.settings["active_prompt"] = "default.txt"
+            self._save_settings()
+        return True
 
     def set_active_prompt(self, name):
         self.settings["active_prompt"] = name

@@ -226,9 +226,13 @@
             padding: 4px;
             border-radius: 4px;
             background: transparent;
+            cursor: pointer;
+            border: none;
+            color: #888;
         }
         .btn-icon:hover {
             background: #444;
+            color: white;
         }
 
         ::-webkit-scrollbar {
@@ -316,6 +320,7 @@
 
     <dialog id="prompt-modal">
         <h3 style="margin-top:0">Prompt Editor</h3>
+        <input type="hidden" id="old-prompt-name">
         <input type="text" id="prompt-name" placeholder="Prompt Name (e.g. teacher.txt)">
         <textarea id="prompt-text" placeholder="System instruction..."></textarea>
         <div style="display: flex; gap: 10px; justify-content: flex-end;">
@@ -354,8 +359,13 @@
             sessions.forEach(session => {
                 const div = document.createElement('div');
                 div.className = 'item';
-                div.innerHTML = `<span>${session.replace('session_', '')}</span>`;
-                div.onclick = () => loadSession(session);
+                div.innerHTML = `
+                    <span style="flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" onclick="loadSession('${session}')">${session.replace('session_', '')}</span>
+                    <div class="actions">
+                        <button class="btn-icon" onclick="renameSession('${session}')">✎</button>
+                        <button class="btn-icon" onclick="deleteSession('${session}')">🗑</button>
+                    </div>
+                `;
                 sessionList.appendChild(div);
             });
         }
@@ -365,6 +375,22 @@
             const historyJson = await pywebview.api.load_session(sessionId);
             const history = JSON.parse(historyJson);
             history.forEach(msg => addMessage(msg.text, msg.role, msg.audio));
+        }
+
+        async function deleteSession(sessionId) {
+            if (confirm('Delete this session?')) {
+                await pywebview.api.delete_session(sessionId);
+                refreshSessionList();
+                chatHistory.innerHTML = '';
+            }
+        }
+
+        async function renameSession(sessionId) {
+            const newName = prompt('Enter new name:', sessionId.replace('session_', ''));
+            if (newName) {
+                await pywebview.api.rename_session(sessionId, newName);
+                refreshSessionList();
+            }
         }
 
         newChatBtn.onclick = async () => {
@@ -383,26 +409,45 @@
             prompts.forEach(p => {
                 const div = document.createElement('div');
                 div.className = `item ${p === activePrompt ? 'active' : ''}`;
-                div.innerHTML = `<span>${p}</span>`;
-                div.onclick = async () => {
-                    await pywebview.api.set_active_prompt(p);
-                    refreshPromptList();
-                };
+                div.innerHTML = `
+                    <span style="flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" onclick="pywebview.api.set_active_prompt('${p}'); refreshPromptList();">${p}</span>
+                    <div class="actions">
+                        <button class="btn-icon" onclick="editPrompt('${p}')">✎</button>
+                        <button class="btn-icon" onclick="deletePrompt('${p}')">🗑</button>
+                    </div>
+                `;
                 promptList.appendChild(div);
             });
         }
 
+        async function editPrompt(name) {
+            const content = await pywebview.api.get_prompt_content(name);
+            document.getElementById('old-prompt-name').value = name;
+            document.getElementById('prompt-name').value = name;
+            document.getElementById('prompt-text').value = content;
+            promptModal.showModal();
+        }
+
+        async function deletePrompt(name) {
+            if (confirm(`Delete prompt ${name}?`)) {
+                await pywebview.api.delete_prompt(name);
+                refreshPromptList();
+            }
+        }
+
         newPromptBtn.onclick = () => {
+            document.getElementById('old-prompt-name').value = '';
             document.getElementById('prompt-name').value = '';
             document.getElementById('prompt-text').value = '';
             promptModal.showModal();
         };
 
         async function savePrompt() {
+            const oldName = document.getElementById('old-prompt-name').value;
             const name = document.getElementById('prompt-name').value;
             const text = document.getElementById('prompt-text').value;
             if (name && text) {
-                await pywebview.api.save_prompt(name, text);
+                await pywebview.api.save_prompt(oldName, name, text);
                 promptModal.close();
                 refreshPromptList();
             }
