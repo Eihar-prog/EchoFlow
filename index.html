@@ -279,7 +279,16 @@
     <div id="app-wrapper">
         <div id="sidebar">
             <div class="sidebar-section">
-                <div style="padding: 10px; font-weight: bold; color: #888;">Sessions</div>
+                <div style="padding: 10px; font-weight: bold; color: #888; display: flex; justify-content: space-between; align-items: center; min-height: 30px;">
+                    <span>Sessions</span>
+                    <select id="voice-select" style="background: #333; color: white; border: 1px solid #444; padding: 2px; font-size: 0.8em; border-radius: 4px; cursor: pointer;">
+                        <option value="Puck">Puck</option>
+                        <option value="Charon">Charon</option>
+                        <option value="Kore">Kore</option>
+                        <option value="Fenrir">Fenrir</option>
+                        <option value="Aoede">Aoede</option>
+                    </select>
+                </div>
                 <div style="padding: 0 10px 10px 10px;">
                     <button id="new-chat-btn" style="width: 100%; border-radius: 5px; background: #333; padding: 10px; color: white; border: 1px solid #444;">+ New Chat</button>
                 </div>
@@ -344,12 +353,18 @@
         const newChatBtn = document.getElementById('new-chat-btn');
         const newPromptBtn = document.getElementById('new-prompt-btn');
         const promptModal = document.getElementById('prompt-modal');
+        const voiceSelect = document.getElementById('voice-select');
 
         let isRecording = false;
         let isLive = false;
         let lastModelMessageDiv = null;
 
         toggleBtn.onclick = () => sidebar.classList.toggle('collapsed');
+
+        // --- Voice Logic ---
+        voiceSelect.onchange = async () => {
+            await pywebview.api.set_active_voice(voiceSelect.value);
+        };
 
         // --- Session Logic ---
         async function refreshSessionList() {
@@ -554,6 +569,10 @@
             await pywebview.api.init_app();
             await refreshSessionList();
             await refreshPromptList();
+            
+            const activeVoice = await pywebview.api.get_active_voice();
+            voiceSelect.value = activeVoice;
+
             const historyJson = await pywebview.api.get_history();
             const history = JSON.parse(historyJson);
             history.forEach(msg => addMessage(msg.text, msg.role, msg.audio));

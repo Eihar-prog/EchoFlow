@@ -53,7 +53,7 @@ class Backend:
         if os.path.exists("config.txt") and not os.path.exists(CONFIG_FILE):
             with open("config.txt", "r") as f:
                 key = f.read().strip()
-                settings = {"api_key": key, "active_prompt": "default.txt"}
+                settings = {"api_key": key, "active_prompt": "default.txt", "active_voice": "Puck"}
                 with open(CONFIG_FILE, "w") as f_out:
                     json.dump(settings, f_out)
             os.remove("config.txt")
@@ -62,7 +62,7 @@ class Backend:
         if os.path.exists(CONFIG_FILE):
             with open(CONFIG_FILE, "r") as f:
                 return json.load(f)
-        return {"api_key": None, "active_prompt": "default.txt"}
+        return {"api_key": None, "active_prompt": "default.txt", "active_voice": "Puck"}
 
     def _save_settings(self):
         with open(CONFIG_FILE, "w") as f:
@@ -181,7 +181,6 @@ class Backend:
         return ""
 
     def save_prompt(self, old_name, new_name, content):
-        # Якщо ім'я змінилося, видаляємо старий файл
         if old_name and old_name != new_name:
             old_path = os.path.join(PROMPTS_DIR, old_name)
             if os.path.exists(old_path):
@@ -199,7 +198,6 @@ class Backend:
         path = os.path.join(PROMPTS_DIR, name)
         if os.path.exists(path):
             os.remove(path)
-        # Якщо видалили активний промт, скидаємо на default
         if self.settings.get("active_prompt") == name:
             self.settings["active_prompt"] = "default.txt"
             self._save_settings()
@@ -212,6 +210,15 @@ class Backend:
 
     def get_active_prompt(self):
         return self.settings.get("active_prompt", "default.txt")
+
+    # Voice Management
+    def get_active_voice(self):
+        return self.settings.get("active_voice", "Puck")
+
+    def set_active_voice(self, voice_name):
+        self.settings["active_voice"] = voice_name
+        self._save_settings()
+        return True
 
     def _get_history_context(self):
         if not self.current_session_id:
@@ -447,9 +454,17 @@ class Backend:
         
         history_context = self._get_history_context()
         system_instruction = self._get_system_instruction()
+        voice_name = self.settings.get("active_voice", "Puck")
         
         config = types.LiveConnectConfig(
             response_modalities=[types.Modality.AUDIO],
+            speech_config=types.SpeechConfig(
+                voice_config=types.VoiceConfig(
+                    prebuilt_voice_config=types.PrebuiltVoiceConfig(
+                        voice_name=voice_name
+                    )
+                )
+            ),
             system_instruction=types.Content(
                 parts=[types.Part(text=system_instruction)]
             ),
@@ -488,9 +503,17 @@ class Backend:
         
         history_context = self._get_history_context()
         system_instruction = self._get_system_instruction()
+        voice_name = self.settings.get("active_voice", "Puck")
         
         config = types.LiveConnectConfig(
             response_modalities=[types.Modality.AUDIO],
+            speech_config=types.SpeechConfig(
+                voice_config=types.VoiceConfig(
+                    prebuilt_voice_config=types.PrebuiltVoiceConfig(
+                        voice_name=voice_name
+                    )
+                )
+            ),
             system_instruction=types.Content(
                 parts=[types.Part(text=system_instruction)]
             ),
