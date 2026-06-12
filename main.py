@@ -69,12 +69,22 @@ class Backend:
             json.dump(self.settings, f)
 
     def _get_system_instruction(self):
+        # 1. Базовий промт
         prompt_name = self.settings.get("active_prompt", "default.txt")
         path = os.path.join(PROMPTS_DIR, prompt_name)
+        system_instruction = ""
         if os.path.exists(path):
             with open(path, "r", encoding="utf-8") as f:
-                return f.read()
-        return "You are a helpful English teacher."
+                system_instruction = f.read()
+        
+        # 2. Додаємо контекст сесії, якщо він є
+        if self.current_session_id:
+            ctx_path = os.path.join(HISTORY_DIR, self.current_session_id, "context.txt")
+            if os.path.exists(ctx_path):
+                with open(ctx_path, "r", encoding="utf-8") as f:
+                    system_instruction += "\n\n[Attached Context]:\n" + f.read()
+                    
+        return system_instruction if system_instruction else "You are a helpful English teacher."
 
     def start_background_tasks(self):
         """Запускається строго після завантаження вікна, щоб уникнути блокування WebView2."""
@@ -168,6 +178,13 @@ class Backend:
             return new_folder_name
         return session_id
 
+    def set_session_context(self, text):
+        if self.current_session_id:
+            path = os.path.join(HISTORY_DIR, self.current_session_id, "context.txt")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text)
+        return True
+
     # Prompt Management
     def get_prompts(self):
         files = [f for f in os.listdir(PROMPTS_DIR) if f.endswith(".txt")]
@@ -235,7 +252,7 @@ class Backend:
                 return ""
             
         context_str = "Previous conversation history:\n"
-        for msg in history[-10:]: 
+        for msg in history[-30:]: 
             context_str += f"{msg['role'].upper()}: {msg['text']}\n"
         return context_str
 
