@@ -4,6 +4,7 @@ import os
 import shutil
 import threading
 import wave
+import queue
 from datetime import datetime
 
 import numpy as np
@@ -34,6 +35,7 @@ class Backend:
         self.client = None
         self.session = None
         self.audio_out_stream = None
+        self.audio_queue = queue.Queue()
         self.loop = None
         self.thread = None
         self.current_session_id = None
@@ -79,6 +81,9 @@ class Backend:
         self.loop = asyncio.new_event_loop()
         self.thread = threading.Thread(target=self._run_loop, daemon=True)
         self.thread.start()
+        
+        # Запускаємо споживач аудіо
+        threading.Thread(target=self._audio_consumer, daemon=True).start()
 
         if self.settings.get("api_key"):
             try:
@@ -96,6 +101,13 @@ class Backend:
             self.audio_out_stream = None
 
         self.init_app()
+
+    def _audio_consumer(self):
+        while True:
+            chunk = self.audio_queue.get()
+            if self.audio_out_stream:
+                self.audio_out_stream.write(np.frombuffer(chunk, dtype="int16"))
+            self.audio_queue.task_done()
 
     def _run_loop(self):
         asyncio.set_event_loop(self.loop)
@@ -408,10 +420,7 @@ class Backend:
                     for part in server_content.model_turn.parts:
                         if part.inline_data and part.inline_data.data:
                             audio_chunk = part.inline_data.data
-                            if self.audio_out_stream:
-                                self.audio_out_stream.write(
-                                    np.frombuffer(audio_chunk, dtype="int16")
-                                )
+                            self.audio_queue.put(audio_chunk)
                             full_audio.append(audio_chunk)
 
                 if server_content.turn_complete or server_content.generation_complete:
