@@ -391,6 +391,7 @@
         async function refreshContextIndicator() {
             const hasContext = await pywebview.api.has_session_context();
             contextBadge.style.display = hasContext ? 'flex' : 'none';
+            console.log("Context indicator refreshed. Has context:", hasContext);
         }
 
         async function deleteContext() {
@@ -405,6 +406,7 @@
                 const reader = new FileReader();
                 reader.onload = async (event) => {
                     await pywebview.api.set_session_context(event.target.result);
+                    alert('Context loaded!');
                     refreshContextIndicator();
                 };
                 reader.readAsText(file);
