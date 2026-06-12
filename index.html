@@ -320,7 +320,8 @@
                 div.className = 'session-item';
                 
                 const nameSpan = document.createElement('span');
-                nameSpan.innerText = session.replace('session_', '').replace('.json', '');
+                // Відображаємо ім'я без префікса session_
+                nameSpan.innerText = session.replace('session_', '');
                 nameSpan.onclick = () => loadSession(session);
                 div.appendChild(nameSpan);
 
@@ -368,7 +369,6 @@
             const historyJson = await pywebview.api.load_session(sessionId);
             const history = JSON.parse(historyJson);
             history.forEach(msg => addMessage(msg.text, msg.role, msg.audio));
-            // sidebar.classList.add('collapsed'); // Optional: auto-collapse
         }
 
         newChatBtn.onclick = async () => {

@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import shutil
 import threading
 import wave
 from datetime import datetime
@@ -80,60 +81,66 @@ class Backend:
 
     # Session Management
     def get_sessions(self):
-        files = [f for f in os.listdir(HISTORY_DIR) if f.startswith("session_") and f.endswith(".json")]
-        files.sort(reverse=True)
-        return json.dumps(files)
+        # Повертаємо список папок
+        folders = [f for f in os.listdir(HISTORY_DIR) if os.path.isdir(os.path.join(HISTORY_DIR, f))]
+        folders.sort(reverse=True)
+        return json.dumps(folders)
 
     def create_new_session(self):
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        self.current_session_id = f"session_{timestamp}.json"
-        filepath = os.path.join(HISTORY_DIR, self.current_session_id)
+        session_name = f"session_{timestamp}"
+        self.current_session_id = session_name
+        
+        session_path = os.path.join(HISTORY_DIR, session_name)
+        os.makedirs(session_path, exist_ok=True)
+        
+        filepath = os.path.join(session_path, "history.json")
         with open(filepath, "w", encoding="utf-8") as f:
             json.dump([], f)
-        return self.current_session_id
+        return session_name
 
     def load_session(self, session_id):
         self.current_session_id = session_id
-        filepath = os.path.join(HISTORY_DIR, session_id)
+        filepath = os.path.join(HISTORY_DIR, session_id, "history.json")
         if os.path.exists(filepath):
             with open(filepath, "r", encoding="utf-8") as f:
                 return f.read()
         return "[]"
 
     def delete_session(self, session_id):
-        filepath = os.path.join(HISTORY_DIR, session_id)
-        if os.path.exists(filepath):
-            os.remove(filepath)
+        folder_path = os.path.join(HISTORY_DIR, session_id)
+        if os.path.exists(folder_path):
+            shutil.rmtree(folder_path)
         if self.current_session_id == session_id:
             self.current_session_id = None
         return True
 
     def rename_session(self, session_id, new_name):
-        # Ensure new_name is safe and ends with .json
         clean_name = "".join([c for c in new_name if c.isalnum() or c in (' ', '_', '-')]).strip()
         if not clean_name: clean_name = "session"
-        new_filename = f"session_{clean_name}.json"
+        new_folder_name = f"session_{clean_name}"
         
         old_path = os.path.join(HISTORY_DIR, session_id)
-        new_path = os.path.join(HISTORY_DIR, new_filename)
+        new_path = os.path.join(HISTORY_DIR, new_folder_name)
         
         if os.path.exists(old_path):
             os.rename(old_path, new_path)
             if self.current_session_id == session_id:
-                self.current_session_id = new_filename
-            return new_filename
+                self.current_session_id = new_folder_name
+            return new_folder_name
         return session_id
 
     def _save_history(self, role, text, audio_data=None):
         if not self.current_session_id:
             self.create_new_session()
 
+        session_path = os.path.join(HISTORY_DIR, self.current_session_id)
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         audio_filename = None
 
         if audio_data is not None:
             audio_filename = f"{timestamp}_{role}.wav"
-            audio_path = os.path.join(HISTORY_DIR, audio_filename)
+            audio_path = os.path.join(session_path, audio_filename)
             try:
                 with wave.open(audio_path, "wb") as wf:
                     wf.setnchannels(CHANNELS)
@@ -150,7 +157,7 @@ class Backend:
             "audio": audio_filename,
         }
 
-        history_file = os.path.join(HISTORY_DIR, self.current_session_id)
+        history_file = os.path.join(session_path, "history.json")
         history = []
         if os.path.exists(history_file):
             try:
@@ -177,15 +184,14 @@ class Backend:
             self._log_to_ui("Welcome! I am ready to help you with your English.")
 
     def get_history(self):
-        # Returns history for current session if exists, else empty
         if self.current_session_id:
             return self.load_session(self.current_session_id)
         return "[]"
 
     def play_audio_file(self, filename):
-        if not self.audio_out_stream:
+        if not self.audio_out_stream or not self.current_session_id:
             return
-        filepath = os.path.join(HISTORY_DIR, filename)
+        filepath = os.path.join(HISTORY_DIR, self.current_session_id, filename)
         if os.path.exists(filepath):
             threading.Thread(
                 target=self._play_wav, args=(filepath,), daemon=True
