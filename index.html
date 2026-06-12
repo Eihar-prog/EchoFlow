@@ -69,7 +69,7 @@
             background-color: #252525;
             padding: 15px;
             display: flex;
-            align-items: center;
+            align-items: flex-end; /* Изменено на flex-end для лучшего выравнивания при росте textarea */
             gap: 10px;
             border-top: 1px solid #333;
         }
@@ -83,11 +83,14 @@
             border-radius: 20px;
             outline: none;
             resize: none;
-            height: 40px;
+            min-height: 40px;
+            max-height: 150px;
+            height: 40px; /* Начальная высота */
             overflow-y: auto;
             font-family: inherit;
             line-height: 20px;
             box-sizing: border-box;
+            transition: height 0.1s ease;
         }
 
         #text-input:focus {
@@ -107,6 +110,7 @@
             justify-content: center;
             width: 40px;
             height: 40px;
+            flex-shrink: 0; /* Чтобы кнопки не сжимались */
         }
 
         button:hover {
@@ -241,9 +245,16 @@
             if (text) {
                 addMessage(text, 'user');
                 textInput.value = '';
+                textInput.style.height = '40px'; // Сброс высоты после отправки
                 await pywebview.api.send_text(text);
             }
         }
+
+        // Логика адаптивной высоты
+        textInput.addEventListener('input', function() {
+            this.style.height = 'auto';
+            this.style.height = (this.scrollHeight) + 'px';
+        });
 
         sendBtn.onclick = sendMessage;
         textInput.onkeydown = (e) => {
