@@ -10,9 +10,33 @@
             color: #e0e0e0;
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
             margin: 0;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        #app-wrapper {
+            display: flex;
+            height: 100vh;
+        }
+
+        #sidebar {
+            width: 260px;
+            background-color: #202123;
+            transition: width 0.3s;
+            overflow: hidden;
             display: flex;
             flex-direction: column;
-            height: 100vh;
+            border-right: 1px solid #333;
+        }
+
+        #sidebar.collapsed {
+            width: 0 !important;
+        }
+
+        #main-content {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
             overflow: hidden;
         }
 
@@ -97,18 +121,17 @@
             border-color: #555;
         }
 
-        /* Стилизация скролла внутри textarea */
         #text-input::-webkit-scrollbar {
-            width: 12px; /* Збільшено ширину */
+            width: 12px;
         }
         #text-input::-webkit-scrollbar-track {
             background: transparent;
-            margin: 5px 2px; /* Додано відступ 2px справа */
+            margin: 5px 2px;
         }
         #text-input::-webkit-scrollbar-thumb {
             background: #555;
             border-radius: 10px;
-            border: 3px solid #333; /* Збільшено рамку для кращого відступу */
+            border: 3px solid #333;
             background-clip: padding-box;
         }
         #text-input::-webkit-scrollbar-thumb:hover {
@@ -162,10 +185,22 @@
             background-color: #111;
             color: #888;
             display: flex;
+            align-items: center;
             justify-content: space-between;
         }
 
-        /* Scrollbar styling for main chat */
+        #toggle-sidebar {
+            background: none;
+            border: none;
+            color: white;
+            cursor: pointer;
+            margin-right: 10px;
+            font-size: 1.2em;
+            padding: 5px;
+            width: auto;
+            height: auto;
+        }
+
         ::-webkit-scrollbar {
             width: 8px;
         }
@@ -188,22 +223,38 @@
     </style>
 </head>
 <body>
-    <div id="status-bar">
-        <span id="connection-status">Initializing...</span>
-        <span id="mode-status">Mode: Idle</span>
-    </div>
+    <div id="app-wrapper">
+        <!-- Сайдбар -->
+        <div id="sidebar">
+            <div style="padding: 20px; color: white; font-weight: bold; border-bottom: 1px solid #333;">Sessions</div>
+            <div id="session-list" style="flex: 1; overflow-y: auto; padding: 10px;">
+                <!-- Тут будуть сесії -->
+            </div>
+        </div>
 
-    <div id="chat-history"></div>
+        <!-- Основний контент -->
+        <div id="main-content">
+            <div id="status-bar">
+                <div style="display: flex; align-items: center;">
+                    <button id="toggle-sidebar" title="Toggle Sidebar">☰</button>
+                    <span id="connection-status">Initializing...</span>
+                </div>
+                <span id="mode-status">Mode: Idle</span>
+            </div>
 
-    <div id="input-area">
-        <button id="live-btn" title="Toggle Live Mode">
-            <svg class="icon" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm-1-13h2v6h-2zm0 8h2v2h-2z"/></svg>
-        </button>
-        <button id="mic-btn" title="Click to start/stop recording">
-            <svg class="icon" viewBox="0 0 24 24"><path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3z"/><path d="M17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/></svg>
-        </button>
-        <textarea id="text-input" placeholder="Type your message in English..."></textarea>
-        <button id="send-btn">Send</button>
+            <div id="chat-history"></div>
+
+            <div id="input-area">
+                <button id="live-btn" title="Toggle Live Mode">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm-1-13h2v6h-2zm0 8h2v2h-2z"/></svg>
+                </button>
+                <button id="mic-btn" title="Click to start/stop recording">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3z"/><path d="M17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/></svg>
+                </button>
+                <textarea id="text-input" placeholder="Type your message in English..."></textarea>
+                <button id="send-btn">Send</button>
+            </div>
+        </div>
     </div>
 
     <script>
@@ -214,10 +265,16 @@
         const liveBtn = document.getElementById('live-btn');
         const connectionStatus = document.getElementById('connection-status');
         const modeStatus = document.getElementById('mode-status');
+        const sidebar = document.getElementById('sidebar');
+        const toggleBtn = document.getElementById('toggle-sidebar');
 
         let isRecording = false;
         let isLive = false;
         let lastModelMessageDiv = null;
+
+        toggleBtn.onclick = () => {
+            sidebar.classList.toggle('collapsed');
+        };
 
         function addMessage(text, sender, audioFile = null) {
             const msgDiv = document.createElement('div');
@@ -263,18 +320,16 @@
             if (text) {
                 addMessage(text, 'user');
                 textInput.value = '';
-                textInput.style.height = '44px'; // Сброс высоты после отправки
-                textInput.style.overflowY = 'hidden'; // Скрываем скролл после отправки
+                textInput.style.height = '44px';
+                textInput.style.overflowY = 'hidden';
                 await pywebview.api.send_text(text);
             }
         }
 
-        // Логика адаптивной высоты
         textInput.addEventListener('input', function() {
             this.style.height = 'auto';
             this.style.height = (this.scrollHeight) + 'px';
             
-            // Показываем скролл только если контент превышает max-height
             if (this.scrollHeight > 120) {
                 this.style.overflowY = 'auto';
             } else {
@@ -323,7 +378,6 @@
 
         liveBtn.onclick = toggleLive;
 
-        // Functions called from Python
         window.api = {
             updateStatus: (status) => {
                 connectionStatus.innerText = status;
@@ -353,7 +407,6 @@
         window.addEventListener('pywebviewready', async () => {
             window.api.updateStatus('Ready');
             await pywebview.api.init_app();
-            // Load history
             const historyJson = await pywebview.api.get_history();
             const history = JSON.parse(historyJson);
             history.forEach(msg => {
