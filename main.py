@@ -382,7 +382,7 @@ class Backend:
                         except Exception as e:
                             if self.loop:
                                 self.loop.call_soon_threadsafe(
-                                    lambda: self._log_to_ui(f"Mic Error: {e}")
+                                    lambda e=e: self._log_to_ui(f"Mic Error: {e}")
                                 )
 
                     await asyncio.wait(
